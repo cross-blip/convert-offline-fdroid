@@ -1,0 +1,97 @@
+"""Package an offline-signed catalog or build the public GitHub Pages site."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import urllib.request
+import zipfile
+
+APP = "org.offlineconvert.android"
+RELEASES = "https://github.com/cross-blip/convert-offline-android/releases/download"
+FINGERPRINT = "48FF9F1CEBD7A0351572448B18EE59967B3ED9F37E3783BAB593A29289A137FD"
+APP_SIGNER = "f5ce7fd1c68ce5c33022f8c2d3ce4899c5d5f1fc2e5fb99fb6a39955cbee2cec"
+ROOT = Path(__file__).resolve().parent
+ARCHIVE = ROOT / "catalog.zip"
+PUBLIC_FILES = ("icon.png", "metadata/*.yml", "metadata/*/*/*.txt", "metadata/*/*/*.png",
+                "repo/entry.jar", "repo/entry.json", "repo/index.jar", "repo/index.xml",
+                "repo/index-v1.jar", "repo/index-v1.json", "repo/index-v2.json",
+                "repo/index.html", "repo/index.css", "repo/index.png", "repo/icons*/*.png",
+                "repo/*/*/*.png", "repo/diff/*.json")
+
+
+def digest(path):
+    with path.open("rb") as src:
+        return hashlib.file_digest(src, "sha256").hexdigest()
+
+
+def verify(repo):
+    cert = ROOT / "repository.der"
+    if digest(cert).upper() != FINGERPRINT:
+        raise ValueError("Unexpected repository certificate")
+    with tempfile.TemporaryDirectory() as temp:
+        trust = str(Path(temp) / "public-trust.p12")
+        # This temporary trust store contains only the public certificate.
+        args = ["-keystore", trust, "-storepass", "public-trust"]
+        subprocess.run(["keytool", "-importcert", "-noprompt", "-alias", "repo", "-file", cert, *args], check=True)
+        subprocess.run(["jarsigner", "-verify", "-strict", *args, repo / "entry.jar", "repo"], check=True)
+    with zipfile.ZipFile(repo / "entry.jar") as signed:
+        entry = json.loads(signed.read("entry.json"))
+    index = repo / "index-v2.json"
+    if entry["index"]["name"] != "/index-v2.json" or digest(index) != entry["index"]["sha256"]:
+        raise ValueError("Index hash differs from the signed entry")
+    catalog = json.loads(index.read_text())
+    if set(catalog["packages"]) != {APP} or catalog["repo"]["address"] != "https://cross-blip.github.io/convert-offline-fdroid/repo":
+        raise ValueError("Unexpected catalog contents")
+    versions = catalog["packages"][APP]["versions"]
+    if not versions:
+        raise ValueError("No APK versions in catalog")
+    return versions
+
+
+def pack(work):
+    versions = verify(work / "repo")
+    for version in versions.values():
+        path = work / "repo" / version["file"]["name"].lstrip("/")
+        if digest(path) != version["file"]["sha256"]:
+            raise ValueError(f"APK hash mismatch: {path.name}")
+    temp = ARCHIVE.with_suffix(".tmp")
+    with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED) as z:
+        for path in sorted({p for pattern in PUBLIC_FILES for p in work.glob(pattern)}):
+            z.write(path, path.relative_to(work))
+    temp.replace(ARCHIVE)
+
+
+def build(site):
+    site.mkdir(parents=True, exist_ok=False)
+    with zipfile.ZipFile(ARCHIVE) as z:
+        for name in z.namelist():
+            if name.startswith("repo/"):
+                z.extract(name, site)
+    repo = site / "repo"
+    for version in verify(repo).values():
+        manifest, file = version["manifest"], version["file"]
+        ver = manifest["versionName"]
+        if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", ver) or manifest["signer"]["sha256"] != [APP_SIGNER]:
+            raise ValueError("Unexpected APK release or signer")
+        name = f"{APP}_{int(manifest['versionCode'])}.apk"
+        if file["name"] != "/" + name:
+            raise ValueError("Unexpected APK filename")
+        apk = repo / name
+        with urllib.request.urlopen(f"{RELEASES}/v{ver}/Convert-Offline-{ver}.apk", timeout=120) as response, apk.open("xb") as out:
+            shutil.copyfileobj(response, out, 1024 * 1024)
+        if apk.stat().st_size != file["size"] or digest(apk) != file["sha256"]:
+            raise ValueError(f"Downloaded release differs from the signed catalog: {name}")
+        print(f"Verified {name} ({ver})", flush=True)
+    (site / "index.html").write_text('<!doctype html><html lang="tr"><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=repo/"><title>Convert Offline F-Droid</title><a href="repo/">Convert Offline F-Droid deposu</a></html>\n')
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=["pack", "build"])
+    parser.add_argument("directory", type=Path)
+    args = parser.parse_args()
+    (pack if args.command == "pack" else build)(args.directory)
