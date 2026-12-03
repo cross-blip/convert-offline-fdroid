@@ -11,12 +11,14 @@ import urllib.request
 import zipfile
 
 APP = "org.offlineconvert.android"
+NATIVE = APP + ".nativeapp"
 RELEASES = "https://github.com/cross-blip/convert-offline-android/releases/download"
 FINGERPRINT = "48FF9F1CEBD7A0351572448B18EE59967B3ED9F37E3783BAB593A29289A137FD"
 APP_SIGNER = "f5ce7fd1c68ce5c33022f8c2d3ce4899c5d5f1fc2e5fb99fb6a39955cbee2cec"
+NATIVE_SIGNER = "1c1a47fbafec54a0f4dfc1e5bf6f86abd9f14b88442d69809c764185d6ae3015"
 ROOT = Path(__file__).resolve().parent
 ARCHIVE = ROOT / "catalog.zip"
-PUBLIC_FILES = ("icon.png", "metadata/*.yml", "metadata/*/*/*.txt", "metadata/*/*/*.png",
+PUBLIC_FILES = ("icon.png", "config/*/*.yml", "config/*.yml", "metadata/*.yml", "metadata/*/*/*.txt", "metadata/*/*/*.png",
                 "repo/entry.jar", "repo/entry.json", "repo/index.jar", "repo/index.xml",
                 "repo/index-v1.jar", "repo/index-v1.json", "repo/index-v2.json",
                 "repo/index.html", "repo/index.css", "repo/index.png", "repo/icons*/*.png",
@@ -44,20 +46,32 @@ def verify(repo):
     if entry["index"]["name"] != "/index-v2.json" or digest(index) != entry["index"]["sha256"]:
         raise ValueError("Index hash differs from the signed entry")
     catalog = json.loads(index.read_text())
-    if set(catalog["packages"]) != {APP} or catalog["repo"]["address"] != "https://cross-blip.github.io/convert-offline-fdroid/repo":
+    if set(catalog["packages"]) != {APP, NATIVE} or catalog["repo"]["address"] != "https://cross-blip.github.io/convert-offline-fdroid/repo":
         raise ValueError("Unexpected catalog contents")
-    versions = catalog["packages"][APP]["versions"]
-    if not versions:
-        raise ValueError("No APK versions in catalog")
-    return versions
+    packages = catalog["packages"]
+    entries = []
+    for package, info in packages.items():
+        if not info["versions"]:
+            raise ValueError(f"No versions for {package}")
+        for version in info["versions"].values():
+            manifest, file = version["manifest"], version["file"]
+            signer = NATIVE_SIGNER if package == NATIVE else APP_SIGNER
+            if manifest["signer"]["sha256"] != [signer]:
+                raise ValueError(f"Unexpected signer for {package}")
+            ver = manifest["versionName"]
+            name = f"{package}_{int(manifest['versionCode'])}.apk"
+            if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", ver) or file["name"] != "/" + name:
+                raise ValueError(f"Unexpected release name for {package}")
+            prefix, tag = ("Convert-Offline-Native", "native-v") if package == NATIVE else ("Convert-Offline", "v")
+            entries.append((name, file, f"{RELEASES}/{tag}{ver}/{prefix}-{ver}.apk"))
+    return entries
 
 
 def pack(work):
-    versions = verify(work / "repo")
-    for version in versions.values():
-        path = work / "repo" / version["file"]["name"].lstrip("/")
-        if digest(path) != version["file"]["sha256"]:
-            raise ValueError(f"APK hash mismatch: {path.name}")
+    for name, file, url in verify(work / "repo"):
+        path = work / "repo" / name
+        if path.stat().st_size != file["size"] or digest(path) != file["sha256"]:
+            raise ValueError(f"APK hash mismatch: {name}")
     temp = ARCHIVE.with_suffix(".tmp")
     with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED) as z:
         for path in sorted({p for pattern in PUBLIC_FILES for p in work.glob(pattern)}):
@@ -72,21 +86,14 @@ def build(site):
             if name.startswith("repo/"):
                 z.extract(name, site)
     repo = site / "repo"
-    for version in verify(repo).values():
-        manifest, file = version["manifest"], version["file"]
-        ver = manifest["versionName"]
-        if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", ver) or manifest["signer"]["sha256"] != [APP_SIGNER]:
-            raise ValueError("Unexpected APK release or signer")
-        name = f"{APP}_{int(manifest['versionCode'])}.apk"
-        if file["name"] != "/" + name:
-            raise ValueError("Unexpected APK filename")
+    for name, file, url in verify(repo):
         apk = repo / name
-        with urllib.request.urlopen(f"{RELEASES}/v{ver}/Convert-Offline-{ver}.apk", timeout=120) as response, apk.open("xb") as out:
+        with urllib.request.urlopen(url, timeout=180) as response, apk.open("xb") as out:
             shutil.copyfileobj(response, out, 1024 * 1024)
         if apk.stat().st_size != file["size"] or digest(apk) != file["sha256"]:
             raise ValueError(f"Downloaded release differs from the signed catalog: {name}")
-        print(f"Verified {name} ({ver})", flush=True)
-    (site / "index.html").write_text('<!doctype html><html lang="tr"><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=repo/"><title>Convert Offline F-Droid</title><a href="repo/">Convert Offline F-Droid deposu</a></html>\n')
+        print(f"Verified {name}", flush=True)
+    (site / "index.html").write_text('<!doctype html><html lang="en"><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=repo/"><title>Convert Offline F-Droid</title><a href="repo/">Convert Offline F-Droid repository</a></html>\n')
 
 
 if __name__ == "__main__":

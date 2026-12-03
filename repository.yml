@@ -1,5 +1,5 @@
 repo_name: Convert Offline
-repo_description: Convert Offline Android uygulamasının geliştirici deposu.
+repo_description: Official developer repository for Convert Offline Native and the classic Android app.
 repo_url: https://cross-blip.github.io/convert-offline-fdroid/repo
 repo_icon: icon.png
 repo_keyalias: fdroid-repo
@@ -7,3 +7,6 @@ keystore: {env: FDROID_REPO_KEYSTORE}
 keystorepass: {env: FDROID_REPO_PASSWORD}
 keypass: {env: FDROID_REPO_PASSWORD}
 archive_older: 0
+nonstandardwebroot: true
+mirrors:
+  - https://github.com/cross-blip/convert-offline-fdroid/releases/download

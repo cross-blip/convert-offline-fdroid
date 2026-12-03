@@ -10,6 +10,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -17,6 +19,24 @@ jobs:
           persist-credentials: false
       - name: Verify catalog and download matching signed APKs
         run: python3 catalog.py build site
+      - name: Publish verified APKs on the F-Droid download mirror
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! gh release view repo >/dev/null 2>&1; then
+            gh release create repo --target "$GITHUB_SHA" --title "F-Droid repository mirror" --notes "Signed APKs and F-Droid indexes. Add the developer repository using the installation link in the README."
+          fi
+          for apk in site/repo/*.apk; do
+            name=$(basename "$apk")
+            expected=$(sha256sum "$apk" | cut -d' ' -f1)
+            existing=$(gh release view repo --json assets --jq ".assets[] | select(.name == \"$name\") | .digest")
+            if [[ -z "$existing" ]]; then gh release upload repo "$apk"; else test "$existing" = "sha256:$expected"; fi
+          done
+          gh release upload repo --clobber site/repo/index{.xml,.jar,-v1.json,-v1.jar,-v2.json} site/repo/entry.json
+          gh release upload repo --clobber site/repo/entry.jar
+          # Keep the existing Pages URL and fingerprint. The client fetches large native APKs from the signed release mirror.
+          rm site/repo/org.offlineconvert.android.nativeapp_*.apk
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: site
