@@ -2,6 +2,8 @@ name: Publish F-Droid repository
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: '47 */2 * * *'
   workflow_dispatch:
 permissions:
   contents: read
@@ -9,14 +11,67 @@ concurrency:
   group: fdroid-pages
   cancel-in-progress: false
 jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    outputs:
+      code: ${{ steps.status.outputs.code }}
+      publish: ${{ steps.status.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false}
+      - id: status
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          code=$(python3 sync_native.py)
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          publish=true
+          if [[ -z "$code" && "$GITHUB_EVENT_NAME" == schedule ]]; then
+            curl -fsSL --retry 3 https://github.com/cross-blip/convert-offline-fdroid/releases/download/repo/entry.jar -o "$RUNNER_TEMP/live.jar"
+            unzip -p catalog.zip repo/entry.jar > "$RUNNER_TEMP/catalog.jar"
+            if cmp -s "$RUNNER_TEMP/live.jar" "$RUNNER_TEMP/catalog.jar"; then publish=false; fi
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
   build:
+    needs: inspect
+    if: needs.inspect.outputs.publish == 'true'
     permissions:
       contents: write
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: false
+          persist-credentials: true
+      - name: Install catalog tools
+        if: needs.inspect.outputs.code != ''
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y apksigner aapt libarchive-tools
+          python3 -m venv "$RUNNER_TEMP/fdroid"
+          "$RUNNER_TEMP/fdroid/bin/pip" install 'fdroidserver==2.4.6'
+          echo "$RUNNER_TEMP/fdroid/bin" >> "$GITHUB_PATH"
+      - name: Verify the APK and sign the new catalog
+        if: needs.inspect.outputs.code != ''
+        env:
+          CODE: ${{ needs.inspect.outputs.code }}
+          FDROID_KEYSTORE_B64: ${{ secrets.FDROID_KEYSTORE_B64 }}
+          FDROID_REPO_PASSWORD: ${{ secrets.FDROID_REPO_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$FDROID_KEYSTORE_B64" && test -n "$FDROID_REPO_PASSWORD"
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$FDROID_KEYSTORE_B64" | base64 -d > "$key"
+          unset FDROID_KEYSTORE_B64
+          FDROID_REPO_KEYSTORE="$key" python3 sync_native.py --import-code "$CODE"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add catalog.zip
+          git commit -m "Index Convert Offline Native 0.$CODE"
+          git push origin HEAD:main
       - name: Verify catalog and download matching signed APKs
         run: python3 catalog.py build site
       - name: Publish verified APKs at the F-Droid repository address

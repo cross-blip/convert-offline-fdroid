@@ -22,3 +22,5 @@ Convert Offline daha önce GitHub Pages adresiyle eklendiyse uygulamadaki depo a
 4. Güncel kataloğu `main` dalına gönder. GitHub Actions katalog imzasını, APK özetlerini ve boyutlarını doğrular. İmzalı katalog ve APK’lar aynı GitHub indirme adresinden sunulur. GitHub Pages kurulum sayfasını ve QR kodunu gösterir.
 
 [Uygulamanın kaynak kodu ve sürümleri](https://github.com/cross-blip/convert-offline-android)
+
+Native sürümleri iki saatte bir kontrol edilir. GitHub Actions, APK özetini, paket adını, sürümünü ve geliştirici imzasını doğruladıktan sonra depo kataloğunu imzalar. Bu depodaki imzalama ayarları `FDROID_KEYSTORE_B64` ve `FDROID_REPO_PASSWORD` adlarını kullanır.

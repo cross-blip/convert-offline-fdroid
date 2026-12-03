@@ -22,3 +22,5 @@ If Convert Offline is already listed at the GitHub Pages address, edit that repo
 4. Commit the updated catalog to `main`. GitHub Actions verifies its signature, downloads the release APKs, checks their digests and sizes, and publishes them to the download mirror. The release download address serves both the signed indexes and the APKs. GitHub Pages serves the installation page and QR code.
 
 [App source and releases](https://github.com/cross-blip/convert-offline-android)
+
+Native releases are checked every two hours. Actions checks the GitHub asset digest, Android package, version and developer signature before signing the repository index. Configure `FDROID_KEYSTORE_B64` and `FDROID_REPO_PASSWORD` in this repository.
