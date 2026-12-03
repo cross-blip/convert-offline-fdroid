@@ -13,6 +13,7 @@ import zipfile
 APP = "org.offlineconvert.android"
 NATIVE = APP + ".nativeapp"
 RELEASES = "https://github.com/cross-blip/convert-offline-android/releases/download"
+REPO_URL = "https://github.com/cross-blip/convert-offline-fdroid/releases/download/repo"
 FINGERPRINT = "48FF9F1CEBD7A0351572448B18EE59967B3ED9F37E3783BAB593A29289A137FD"
 APP_SIGNER = "f5ce7fd1c68ce5c33022f8c2d3ce4899c5d5f1fc2e5fb99fb6a39955cbee2cec"
 NATIVE_SIGNER = "1c1a47fbafec54a0f4dfc1e5bf6f86abd9f14b88442d69809c764185d6ae3015"
@@ -42,11 +43,13 @@ def verify(repo):
         subprocess.run(["jarsigner", "-verify", "-strict", *args, repo / "entry.jar", "repo"], check=True)
     with zipfile.ZipFile(repo / "entry.jar") as signed:
         entry = json.loads(signed.read("entry.json"))
+    if entry.get("diffs"):
+        raise ValueError("Build the catalog in a fresh directory so clients request the full index")
     index = repo / "index-v2.json"
     if entry["index"]["name"] != "/index-v2.json" or digest(index) != entry["index"]["sha256"]:
         raise ValueError("Index hash differs from the signed entry")
     catalog = json.loads(index.read_text())
-    if set(catalog["packages"]) != {APP, NATIVE} or catalog["repo"]["address"] != "https://cross-blip.github.io/convert-offline-fdroid/repo":
+    if set(catalog["packages"]) != {APP, NATIVE} or catalog["repo"]["address"] != REPO_URL:
         raise ValueError("Unexpected catalog contents")
     packages = catalog["packages"]
     entries = []

@@ -19,7 +19,7 @@ jobs:
           persist-credentials: false
       - name: Verify catalog and download matching signed APKs
         run: python3 catalog.py build site
-      - name: Publish verified APKs on the F-Droid download mirror
+      - name: Publish verified APKs at the F-Droid repository address
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -35,7 +35,7 @@ jobs:
           done
           gh release upload repo --clobber site/repo/index{.xml,.jar,-v1.json,-v1.jar,-v2.json} site/repo/entry.json
           gh release upload repo --clobber site/repo/entry.jar
-          # Keep the existing Pages URL and fingerprint. The client fetches large native APKs from the signed release mirror.
+          # Keep the Pages installation page. The signed index points clients to the release asset origin.
           rm site/repo/org.offlineconvert.android.nativeapp_*.apk
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
