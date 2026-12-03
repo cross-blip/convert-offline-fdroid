@@ -24,3 +24,5 @@ Convert Offline daha önce GitHub Pages adresiyle eklendiyse uygulamadaki depo a
 [Uygulamanın kaynak kodu ve sürümleri](https://github.com/cross-blip/convert-offline-android)
 
 Native sürümleri iki saatte bir kontrol edilir. GitHub Actions, APK özetini, paket adını, sürümünü ve geliştirici imzasını doğruladıktan sonra depo kataloğunu imzalar. Bu depodaki imzalama ayarları `FDROID_KEYSTORE_B64` ve `FDROID_REPO_PASSWORD` adlarını kullanır.
+
+Linux’ta bir kez kurmak için GitHub CLI oturumu açıkken `bash configure-signing.sh native.p12 native-parola.txt fdroid.p12 fdroid-parola.txt` komutuna kendi dosya yollarını ver. Betik iki sertifikayı da kontrol eder ve her anahtarı ilgili depoya kaydeder.

@@ -24,3 +24,5 @@ If Convert Offline is already listed at the GitHub Pages address, edit that repo
 [App source and releases](https://github.com/cross-blip/convert-offline-android)
 
 Native releases are checked every two hours. Actions checks the GitHub asset digest, Android package, version and developer signature before signing the repository index. Configure `FDROID_KEYSTORE_B64` and `FDROID_REPO_PASSWORD` in this repository.
+
+On Linux, use your authenticated GitHub CLI session and run `bash configure-signing.sh native.p12 native-password.txt fdroid.p12 fdroid-password.txt` with the paths to the four private files. The script checks both certificate fingerprints before storing the keys in their respective repositories.
