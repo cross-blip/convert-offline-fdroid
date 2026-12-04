@@ -16,7 +16,8 @@ RELEASES = "https://github.com/cross-blip/convert-offline-android/releases/downl
 REPO_URL = "https://github.com/cross-blip/convert-offline-fdroid/releases/download/repo"
 FINGERPRINT = "48FF9F1CEBD7A0351572448B18EE59967B3ED9F37E3783BAB593A29289A137FD"
 APP_SIGNER = "f5ce7fd1c68ce5c33022f8c2d3ce4899c5d5f1fc2e5fb99fb6a39955cbee2cec"
-NATIVE_SIGNER = "1c1a47fbafec54a0f4dfc1e5bf6f86abd9f14b88442d69809c764185d6ae3015"
+LEGACY_NATIVE_SIGNER = "1c1a47fbafec54a0f4dfc1e5bf6f86abd9f14b88442d69809c764185d6ae3015"
+NATIVE_SIGNER = "0283ec2e8fa68d852e4590e4310cd6f412c7d61ddcaf015f968408c42e42c49f"
 ROOT = Path(__file__).resolve().parent
 ARCHIVE = ROOT / "catalog.zip"
 PUBLIC_FILES = ("icon.png", "config/*/*.yml", "config/*.yml", "metadata/*.yml", "metadata/*/*/*.txt", "metadata/*/*/*.png",
@@ -58,7 +59,9 @@ def verify(repo):
             raise ValueError(f"No versions for {package}")
         for version in info["versions"].values():
             manifest, file = version["manifest"], version["file"]
-            signer = NATIVE_SIGNER if package == NATIVE else APP_SIGNER
+            signer = APP_SIGNER
+            if package == NATIVE:
+                signer = LEGACY_NATIVE_SIGNER if manifest["versionCode"] <= 11 else NATIVE_SIGNER
             if manifest["signer"]["sha256"] != [signer]:
                 raise ValueError(f"Unexpected signer for {package}")
             ver = manifest["versionName"]

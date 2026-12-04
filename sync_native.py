@@ -48,7 +48,7 @@ def update(code):
         if code <= existing:
             raise ValueError("Stale candidate")
         for name, info, url in entries:
-            if name.startswith(catalog.NATIVE + "_") and name != f"{catalog.NATIVE}_{existing}.apk":
+            if name.startswith(catalog.NATIVE + "_") and (existing <= 11 or name != f"{catalog.NATIVE}_{existing}.apk"):
                 continue
             path = repo / name
             download(url, path)
@@ -70,6 +70,9 @@ def update(code):
             content, count = re.subn(rf"^{field}:.*$", f"{field}: {value}", content, flags=re.M)
             if count != 1:
                 raise ValueError(field)
+        content, count = re.subn(r"^AllowedAPKSigningKeys:.*$", f"AllowedAPKSigningKeys: {catalog.NATIVE_SIGNER}", content, flags=re.M)
+        if count != 1:
+            raise ValueError("AllowedAPKSigningKeys")
         metadata.write_text(content)
         shutil.copyfile(catalog.ROOT / "repository.yml", work / "config.yml")
         (work / "config.yml").chmod(0o600)

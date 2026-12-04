@@ -25,4 +25,6 @@ If Convert Offline is already listed at the GitHub Pages address, edit that repo
 
 Native releases are checked every two hours. Actions checks the GitHub asset digest, Android package, version and developer signature before signing the repository index. Configure `FDROID_KEYSTORE_B64` and `FDROID_REPO_PASSWORD` in this repository.
 
-On Linux, use your authenticated GitHub CLI session and run `bash configure-signing.sh native.p12 native-password.txt fdroid.p12 fdroid-password.txt` with the paths to the four private files. The script checks both certificate fingerprints before storing the keys in their respective repositories.
+On Linux, create a fine-grained token for these two repositories with Secrets write access and run `bash configure-signing.sh native.p12 native-password.txt fdroid.p12 fdroid-password.txt` with the paths to the four private files. The script checks both certificate fingerprints before storing the keys in their respective repositories.
+
+Native 0.12 and later use a new signing certificate. Once the new release is available, remove Native 0.11 or earlier and install again. Android removes app settings when the old app is uninstalled.
