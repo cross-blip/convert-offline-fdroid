@@ -28,9 +28,9 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
           publish=true
           if [[ -z "$code" && "$GITHUB_EVENT_NAME" == schedule ]]; then
-            curl -fsSL --retry 3 https://github.com/cross-blip/convert-offline-fdroid/releases/download/repo/entry.jar -o "$RUNNER_TEMP/live.jar"
-            unzip -p catalog.zip repo/entry.jar > "$RUNNER_TEMP/catalog.jar"
-            if cmp -s "$RUNNER_TEMP/live.jar" "$RUNNER_TEMP/catalog.jar"; then publish=false; fi
+            if gh release view repo --json assets | python3 catalog.py check-mirror; then
+              publish=false
+            fi
           fi
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
   build:

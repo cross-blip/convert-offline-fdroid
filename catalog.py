@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import urllib.request
 import zipfile
@@ -85,6 +86,25 @@ def pack(work):
     temp.replace(ARCHIVE)
 
 
+def mirror_matches(assets):
+    """Compare every public index and catalog APK with the mirror's asset metadata."""
+    published = {a["name"]: (a["size"], a["digest"]) for a in assets}
+    indexes = ("entry.jar", "entry.json", "index.jar", "index.xml",
+               "index-v1.jar", "index-v1.json", "index-v2.json")
+    with zipfile.ZipFile(ARCHIVE) as archive:
+        for name in indexes:
+            data = archive.read("repo/" + name)
+            if published.get(name) != (len(data), "sha256:" + hashlib.sha256(data).hexdigest()):
+                return False
+        catalog = json.loads(archive.read("repo/index-v2.json"))
+    for app in catalog["packages"].values():
+        for version in app["versions"].values():
+            file = version["file"]
+            if published.get(file["name"].lstrip("/")) != (file["size"], "sha256:" + file["sha256"]):
+                return False
+    return True
+
+
 def build(site):
     site.mkdir(parents=True, exist_ok=False)
     with zipfile.ZipFile(ARCHIVE) as z:
@@ -104,7 +124,11 @@ def build(site):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["pack", "build"])
-    parser.add_argument("directory", type=Path)
+    parser.add_argument("command", choices=["pack", "build", "check-mirror"])
+    parser.add_argument("directory", type=Path, nargs="?")
     args = parser.parse_args()
+    if args.command == "check-mirror":
+        raise SystemExit(0 if mirror_matches(json.load(sys.stdin)["assets"]) else 1)
+    if args.directory is None:
+        parser.error("a directory is required for " + args.command)
     (pack if args.command == "pack" else build)(args.directory)
