@@ -10,6 +10,7 @@ import sys
 import tempfile
 import urllib.request
 import zipfile
+from mirror_icons import FLAT_ICON, icon_entries, normalize, sign
 
 APP = "org.offlineconvert.android"
 NATIVE = APP + ".nativeapp"
@@ -25,7 +26,7 @@ PUBLIC_FILES = ("icon.png", "config/*/*.yml", "config/*.yml", "metadata/*.yml", 
                 "repo/entry.jar", "repo/entry.json", "repo/index.jar", "repo/index.xml",
                 "repo/index-v1.jar", "repo/index-v1.json", "repo/index-v2.json",
                 "repo/index.html", "repo/index.css", "repo/index.png", "repo/icons*/*.png",
-                "repo/*/*/*.png", "repo/diff/*.json")
+                "repo/*/*/*.png", "repo/diff/*.json", "repo/fdroid-icon-*.png")
 
 
 def digest(path):
@@ -75,10 +76,20 @@ def verify(repo):
 
 
 def pack(work):
-    for name, file, url in verify(work / "repo"):
+    repo = work / "repo"
+    entries = verify(repo)
+    for name, file, url in entries:
         path = work / "repo" / name
         if path.stat().st_size != file["size"] or digest(path) != file["sha256"]:
             raise ValueError(f"APK hash mismatch: {name}")
+    if normalize(repo):
+        sign(work)
+        if verify(repo) != entries:
+            raise ValueError("Icon normalization changed signed APK records")
+    write_archive(work)
+
+
+def write_archive(work):
     temp = ARCHIVE.with_suffix(".tmp")
     with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED) as z:
         for path in sorted({p for pattern in PUBLIC_FILES for p in work.glob(pattern)}):
@@ -97,6 +108,15 @@ def mirror_matches(assets):
             if published.get(name) != (len(data), "sha256:" + hashlib.sha256(data).hexdigest()):
                 return False
         catalog = json.loads(archive.read("repo/index-v2.json"))
+        for icon in icon_entries(catalog):
+            name = icon["name"]
+            if not FLAT_ICON.fullmatch(name):
+                return False
+            data = archive.read("repo" + name)
+            if hashlib.sha256(data).hexdigest() != icon["sha256"]:
+                return False
+            if published.get(name[1:]) != (icon["size"], "sha256:" + icon["sha256"]):
+                return False
     for app in catalog["packages"].values():
         for version in app["versions"].values():
             file = version["file"]

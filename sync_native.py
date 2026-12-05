@@ -10,6 +10,7 @@ import tempfile
 import urllib.request
 import zipfile
 import catalog
+import mirror_icons
 
 APP_REPO = "cross-blip/convert-offline-android"
 
@@ -85,11 +86,31 @@ def update(code):
         catalog.pack(work)
 
 
+def refresh_icons():
+    """Migrate the existing signed catalog without downloading or changing any APK."""
+    with tempfile.TemporaryDirectory() as folder:
+        work = Path(folder)
+        with zipfile.ZipFile(catalog.ARCHIVE) as archive:
+            archive.extractall(work)
+        repo = work / "repo"
+        old_entries = catalog.verify(repo)
+        if mirror_icons.normalize(repo):
+            shutil.copyfile(catalog.ROOT / "repository.yml", work / "config.yml")
+            (work / "config.yml").chmod(0o600)
+            mirror_icons.sign(work)
+            if catalog.verify(repo) != old_entries:
+                raise ValueError("Icon migration changed signed APK records")
+            catalog.write_archive(work)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--import-code", type=int)
+    parser.add_argument("--refresh-icons", action="store_true")
     args = parser.parse_args()
     if args.import_code:
         update(args.import_code)
+    elif args.refresh_icons:
+        refresh_icons()
     else:
         print(next_release() or "")

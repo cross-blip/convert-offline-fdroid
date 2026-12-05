@@ -19,6 +19,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {persist-credentials: false}
+      - name: Test catalog icon normalization
+        run: python3 -m unittest test_mirror_icons
       - id: status
         env:
           GH_TOKEN: ${{ github.token }}
@@ -44,15 +46,13 @@ jobs:
         with:
           persist-credentials: true
       - name: Install catalog tools
-        if: needs.inspect.outputs.code != ''
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y apksigner aapt libarchive-tools
           python3 -m venv "$RUNNER_TEMP/fdroid"
           "$RUNNER_TEMP/fdroid/bin/pip" install 'fdroidserver==2.4.6'
           echo "$RUNNER_TEMP/fdroid/bin" >> "$GITHUB_PATH"
-      - name: Verify the APK and sign the new catalog
-        if: needs.inspect.outputs.code != ''
+      - name: Update and sign the catalog if needed
         env:
           CODE: ${{ needs.inspect.outputs.code }}
           FDROID_KEYSTORE_B64: ${{ secrets.FDROID_KEYSTORE_B64 }}
@@ -66,11 +66,18 @@ jobs:
           trap 'rm -f "$key"' EXIT
           printf '%s' "$FDROID_KEYSTORE_B64" | base64 -d > "$key"
           unset FDROID_KEYSTORE_B64
-          FDROID_REPO_KEYSTORE="$key" python3 sync_native.py --import-code "$CODE"
+          if [[ -n "$CODE" ]]; then
+            FDROID_REPO_KEYSTORE="$key" python3 sync_native.py --import-code "$CODE"
+            message="Index Convert Offline Native 0.$CODE"
+          else
+            FDROID_REPO_KEYSTORE="$key" python3 sync_native.py --refresh-icons
+            message="Sign flat mirror icon paths"
+          fi
+          if git diff --quiet -- catalog.zip; then exit 0; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add catalog.zip
-          git commit -m "Index Convert Offline Native 0.$CODE"
+          git commit -m "$message"
           git push origin HEAD:main
       - name: Verify catalog and download matching signed APKs
         run: python3 catalog.py build site
@@ -87,6 +94,12 @@ jobs:
             expected=$(sha256sum "$apk" | cut -d' ' -f1)
             existing=$(gh release view repo --json assets --jq ".assets[] | select(.name == \"$name\") | .digest")
             if [[ -z "$existing" ]]; then gh release upload repo "$apk"; else test "$existing" = "sha256:$expected"; fi
+          done
+          for icon in site/repo/fdroid-icon-*.png; do
+            name=$(basename "$icon")
+            expected=$(sha256sum "$icon" | cut -d' ' -f1)
+            existing=$(gh release view repo --json assets --jq ".assets[] | select(.name == \"$name\") | .digest")
+            if [[ -z "$existing" ]]; then gh release upload repo "$icon"; else test "$existing" = "sha256:$expected"; fi
           done
           gh release upload repo --clobber site/repo/index{.xml,.jar,-v1.json,-v1.jar,-v2.json} site/repo/entry.json
           gh release upload repo --clobber site/repo/entry.jar
