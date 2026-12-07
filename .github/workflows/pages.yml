@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {persist-credentials: false}
       - name: Test catalog icon normalization
-        run: python3 -m unittest test_mirror_icons
+        run: python3 -m unittest test_mirror_icons test_native_versions
       - id: status
         env:
           GH_TOKEN: ${{ github.token }}

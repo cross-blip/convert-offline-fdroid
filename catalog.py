@@ -10,6 +10,7 @@ import sys
 import tempfile
 import urllib.request
 import zipfile
+import native_versions
 from mirror_icons import FLAT_ICON, icon_entries, normalize, sign
 
 APP = "org.offlineconvert.android"
@@ -59,6 +60,7 @@ def verify(repo):
     for package, info in packages.items():
         if not info["versions"]:
             raise ValueError(f"No versions for {package}")
+        native_groups = {}
         for version in info["versions"].values():
             manifest, file = version["manifest"], version["file"]
             signer = APP_SIGNER
@@ -70,8 +72,17 @@ def verify(repo):
             name = f"{package}_{int(manifest['versionCode'])}.apk"
             if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", ver) or file["name"] != "/" + name:
                 raise ValueError(f"Unexpected release name for {package}")
-            prefix, tag = ("Convert-Offline-Native", "native-v") if package == NATIVE else ("Convert-Offline", "v")
-            entries.append((name, file, f"{RELEASES}/{tag}{ver}/{prefix}-{ver}.apk"))
+            if package == NATIVE:
+                asset = native_versions.source_asset(manifest)
+                native_groups.setdefault(native_versions.ordinal(ver), []).append(manifest["versionCode"])
+                tag = "native-v"
+            else:
+                asset = f"Convert-Offline-{ver}.apk"
+                tag = "v"
+            entries.append((name, file, f"{RELEASES}/{tag}{ver}/{asset}"))
+        for number, present in native_groups.items():
+            if sorted(present) != sorted(native_versions.codes(number)):
+                raise ValueError(f"Incomplete signed Android variant set: 0.{number}")
     return entries
 
 

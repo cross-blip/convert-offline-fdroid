@@ -11,15 +11,19 @@ import urllib.request
 import zipfile
 import catalog
 import mirror_icons
+import native_versions
 
 APP_REPO = "cross-blip/convert-offline-android"
 
 
-def next_release():
+def published_native():
     with zipfile.ZipFile(catalog.ARCHIVE) as archive:
         index = json.loads(archive.read("repo/index-v2.json"))
-    versions = index["packages"][catalog.NATIVE]["versions"]
-    current = max(v["manifest"]["versionCode"] for v in versions.values())
+    return index["packages"][catalog.NATIVE]["versions"].values()
+
+
+def next_release():
+    current = max(native_versions.ordinal(v["manifest"]["versionName"]) for v in published_native())
     tags = subprocess.check_output(["gh", "api", "--paginate", f"repos/{APP_REPO}/releases?per_page=100",
                                    "--jq", ".[] | select(.draft == false) | .tag_name"], text=True).splitlines()
     pending = sorted(int(t.split(".")[-1]) for t in tags if re.fullmatch(r"native-v0\.\d+", t) and int(t.split(".")[-1]) > current)
@@ -31,43 +35,66 @@ def download(url, path):
         shutil.copyfileobj(response, target, 1024 * 1024)
 
 
-def update(code):
-    version = f"0.{code}"
+def candidate_assets(number, release):
+    version = f"0.{number}"
+    if release["draft"] or release["tag_name"] != "native-v" + version:
+        raise ValueError("Unexpected GitHub release")
+    assets = release["assets"]
+    result = {}
+    for code, abi in native_versions.codes(number).items():
+        filename = native_versions.asset_name(version, abi)
+        asset, = [a for a in assets if a["name"] == filename and a["state"] == "uploaded"]
+        if not re.fullmatch("sha256:[a-f0-9]{64}", asset["digest"] or "") or not asset["size"] > 0:
+            raise ValueError(f"No published digest for {filename}")
+        result[code] = (abi, asset)
+    return result
+
+
+def verify_candidate(path, code, version, abi, asset):
+    if path.stat().st_size != asset["size"] or "sha256:" + catalog.digest(path) != asset["digest"]:
+        raise ValueError(f"APK differs from published asset: {path.name}")
+    signer = subprocess.check_output(["apksigner", "verify", "--print-certs", path], text=True)
+    if re.findall(r"^Signer #\d+ certificate SHA-256 digest: (\w+)$", signer, re.M) != [catalog.NATIVE_SIGNER]:
+        raise ValueError("Native signing certificate changed")
+    badging = subprocess.check_output(["aapt", "dump", "badging", path], text=True)
+    if not badging.startswith(f"package: name='{catalog.NATIVE}' versionCode='{code}' versionName='{version}'"):
+        raise ValueError("Release tag differs from Android manifest")
+    native, = re.findall(r"^native-code: (.+)$", badging, re.M)
+    if frozenset(re.findall(r"'([^']+)'", native)) != native_versions.ABI_SETS[abi]:
+        raise ValueError(f"Wrong APK architectures: {path.name}")
+
+
+def update(number):
+    version = f"0.{number}"
     tag = "native-v" + version
-    filename = f"Convert-Offline-Native-{version}.apk"
     release = json.loads(subprocess.check_output(["gh", "api", f"repos/{APP_REPO}/releases/tags/{tag}"]))
-    asset, = [a for a in release["assets"] if a["name"] == filename]
-    if release["draft"] or not re.fullmatch("sha256:[a-f0-9]{64}", asset["digest"] or ""):
-        raise ValueError("Release has no published immutable digest")
+    assets = candidate_assets(number, release)
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder)
         with zipfile.ZipFile(catalog.ARCHIVE) as archive:
             archive.extractall(work)
         repo = work / "repo"
         entries = catalog.verify(repo)
-        existing = max(int(n.split("_")[-1][:-4]) for n, _, _ in entries if n.startswith(catalog.NATIVE + "_"))
-        if code <= existing:
+        existing = max(native_versions.ordinal(v["manifest"]["versionName"]) for v in published_native())
+        if number <= existing or min(assets) <= max(native_versions.codes(existing)):
             raise ValueError("Stale candidate")
+        previous = {f"{catalog.NATIVE}_{code}.apk" for code in native_versions.codes(existing)}
         for name, info, url in entries:
-            if name.startswith(catalog.NATIVE + "_") and (existing <= 11 or name != f"{catalog.NATIVE}_{existing}.apk"):
+            if name.startswith(catalog.NATIVE + "_") and (existing <= 11 or name not in previous):
                 continue
             path = repo / name
             download(url, path)
             if path.stat().st_size != info["size"] or catalog.digest(path) != info["sha256"]:
                 raise ValueError(f"Previous release changed: {name}")
-        path = repo / f"{catalog.NATIVE}_{code}.apk"
-        download(f"{catalog.RELEASES}/{tag}/{filename}", path)
-        if path.stat().st_size != asset["size"] or "sha256:" + catalog.digest(path) != asset["digest"]:
-            raise ValueError("APK differs from published asset")
-        signer = subprocess.check_output(["apksigner", "verify", "--print-certs", path], text=True)
-        if re.findall(r"^Signer #\d+ certificate SHA-256 digest: (\w+)$", signer, re.M) != [catalog.NATIVE_SIGNER]:
-            raise ValueError("Native signing certificate changed")
-        badging = subprocess.check_output(["aapt", "dump", "badging", path], text=True)
-        if not badging.startswith(f"package: name='{catalog.NATIVE}' versionCode='{code}' versionName='{version}'"):
-            raise ValueError("Release tag differs from Android manifest")
+        expected = {}
+        for code, (abi, asset) in assets.items():
+            path = repo / f"{catalog.NATIVE}_{code}.apk"
+            download(f"{catalog.RELEASES}/{tag}/{asset['name']}", path)
+            verify_candidate(path, code, version, abi, asset)
+            expected[path.name] = asset["digest"][7:]
         metadata = work / "metadata" / (catalog.NATIVE + ".yml")
         content = metadata.read_text()
-        for field, value in [("CurrentVersion", repr(version)), ("CurrentVersionCode", str(code))]:
+        for field, value in [("CurrentVersion", repr(version)), ("CurrentVersionCode", str(max(assets)))]:
             content, count = re.subn(rf"^{field}:.*$", f"{field}: {value}", content, flags=re.M)
             if count != 1:
                 raise ValueError(field)
@@ -79,7 +106,8 @@ def update(code):
         (work / "config.yml").chmod(0o600)
         subprocess.run(["fdroid", "update", "--pretty"], cwd=work, check=True)
         verified = catalog.verify(repo)
-        if not any(n == path.name and f["sha256"] == asset["digest"][7:] for n, f, _ in verified):
+        indexed = {n: f["sha256"] for n, f, _ in verified}
+        if any(indexed.get(name) != digest for name, digest in expected.items()):
             raise ValueError("New APK missing from signed index")
         if {n for n, _, _ in verified} != {a.name for a in repo.glob("*.apk")}:
             raise ValueError("Incomplete signed index")

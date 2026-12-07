@@ -1,0 +1,24 @@
+name: Validate consecutive private ABI imports
+on:
+  push:
+    branches: [test/abi-release]
+    paths:
+      - '*.py'
+      - '.github/workflows/test-abi-release.yml'
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false}
+      - run: |
+          python3 -m unittest test_native_versions test_mirror_icons
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          (yes || true) | "$tools/sdkmanager" --licenses >/dev/null
+          "$tools/sdkmanager" 'build-tools;35.0.0' 'platforms;android-35'
+          python3 -m venv "$RUNNER_TEMP/fdroid"
+          "$RUNNER_TEMP/fdroid/bin/pip" -q install fdroidserver==2.4.6
+          export PATH="$RUNNER_TEMP/fdroid/bin:$PATH"
+          python3 test_signed_import.py
