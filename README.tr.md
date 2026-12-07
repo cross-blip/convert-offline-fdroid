@@ -4,6 +4,8 @@
 
 Depoları yeniledikten sonra **Convert Offline Native** uygulamasını ara. Android 9 ve üzerindeki ARMv7, ARM64 ve x86_64 cihazlarda çevrimdışı çalışır. **Convert Offline** önceki WebView sürümüdür. İki uygulama ayrı kurulabilir. Her sürümün APK’sı GitHub ve F-Droid’de aynı geliştirici imzasını taşır.
 
+Native 0.13 ve sonrasında imzalı katalogda ARMv7, ARM64 ve x86_64 için ayrı APK’lar ile Universal paket bulunur. Depoyu yenilediğinde istemci cihazına uygun küçük APK’yı seçebilir. Native 0.12 kuruluysa uygulamayı kaldırmak yerine güncelle.
+
 ## Elle ekleme
 
 F-Droid’de **Ayarlar → Depolar → +** menüsünü aç ve aşağıdaki adresi yapıştır.
@@ -17,7 +19,7 @@ Convert Offline daha önce GitHub Pages adresiyle eklendiyse uygulamadaki depo a
 ## Sürüm yayımlama
 
 1. Özel bir çalışma dizinine `catalog.zip` dosyasını aç, `repository.yml` dosyasını oraya `config.yml` adıyla kopyala ve katalogdaki APK’ları `repo/` altına indir. Native etiketleri `native-v<sürüm>`, klasik sürüm etiketleri `v<sürüm>` biçimindedir.
-2. Yeni imzalı dosyayı `repo/<paketKimliği>_<sürümKodu>.apk` olarak ekle. İlgili `metadata/` dosyasındaki sürümü ve dil açıklamalarını güncelle.
+2. Her yeni imzalı APK’yı `repo/<paketKimliği>_<sürümKodu>.apk` olarak ekle. İlgili `metadata/` dosyasındaki sürümü ve dil açıklamalarını güncelle.
 3. Yerel ortamda `FDROID_REPO_KEYSTORE` ve `FDROID_REPO_PASSWORD` değerlerini ayarla. Özel dizinde `fdroid update --pretty`, ardından kaynak deposunda `python3 catalog.py pack /özel/dizin` komutunu çalıştır.
 4. Güncel kataloğu `main` dalına gönder. GitHub Actions katalog imzasını, APK özetlerini ve boyutlarını doğrular. İmzalı katalog ve APK’lar aynı GitHub indirme adresinden sunulur. GitHub Pages kurulum sayfasını ve QR kodunu gösterir.
 
